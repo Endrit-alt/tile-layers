@@ -1,6 +1,8 @@
 package com.tilelayers.labels;
 
+import com.tilelayers.SceneOverlaySupport;
 import com.tilelayers.OverlaySelection;
+import com.tilelayers.SkillingOverlays;
 import javax.inject.Inject;
 import javax.inject.Singleton;
 import java.awt.Dimension;
@@ -16,7 +18,7 @@ import net.runelite.client.ui.overlay.OverlayLayer;
 import net.runelite.client.ui.overlay.OverlayManager;
 import net.runelite.client.ui.overlay.OverlayPosition;
 
-/** Preserves selected labels after character masking, using public overlay APIs. */
+/** Routes audited scene overlays before masking and preserves their labels afterwards. */
 @Singleton
 public final class OverlayLabelRouting
 {
@@ -56,7 +58,8 @@ public final class OverlayLabelRouting
     public OverlayLabelRouting(OverlayManager manager)
     {
         this(manager, overlay -> OverlaySelection.selected(overlay.getClass().getName())
-            && !overlay.getClass().getName().equals("com.lootfilters.LootFiltersTileOverlay"));
+            && !overlay.getClass().getName().equals("com.lootfilters.LootFiltersTileOverlay")
+            && !overlay.getClass().getName().equals("com.groundmarkervariables.GroundMarkerVariablesTileOverlay"));
     }
 
     OverlayLabelRouting(OverlayManager manager, Predicate<Overlay> selected)
@@ -85,12 +88,17 @@ public final class OverlayLabelRouting
 
     private boolean wanted(Overlay overlay)
     {
-        return eligible(overlay) && overlay.getLayer() == OverlayLayer.ABOVE_SCENE && supported(overlay);
+        return eligible(overlay) && supported(overlay)
+            && (overlay.getLayer() == OverlayLayer.ABOVE_SCENE
+                || (SceneOverlaySupport.needsSceneLayer(overlay.getClass().getName())
+                    && overlay.getLayer() == OverlayLayer.UNDER_WIDGETS));
     }
 
     private boolean eligible(Overlay overlay)
     {
-        return running && enabled && selected.test(overlay);
+        // Audited late-layer highlights need the scene pass even with labels disabled.
+        return running && (enabled || SceneOverlaySupport.needsSceneLayer(overlay.getClass().getName()))
+            && selected.test(overlay);
     }
 
     private static boolean supported(Overlay overlay)
@@ -129,7 +137,7 @@ public final class OverlayLabelRouting
                         Route route = new Route(original);
                         original.setLayer(OverlayLayer.MANUAL);
                         if (manager.add(route)) routes.put(original, route);
-                        else original.setLayer(OverlayLayer.ABOVE_SCENE);
+                        else original.setLayer(route.originalLayer);
                     }
             if (!running || !enabled || routes.isEmpty()) manager.remove(labels);
             else manager.add(labels);
@@ -140,7 +148,7 @@ public final class OverlayLabelRouting
 
     private void release(Route route)
     {
-        if (route.original.getLayer() == OverlayLayer.MANUAL) route.original.setLayer(OverlayLayer.ABOVE_SCENE);
+        if (route.original.getLayer() == OverlayLayer.MANUAL) route.original.setLayer(route.originalLayer);
         manager.remove(route);
     }
 
@@ -157,8 +165,10 @@ public final class OverlayLabelRouting
         boolean complete = false;
         try
         {
-            boolean groundItems = original.getClass().getName().equals("net.runelite.client.plugins.grounditems.GroundItemsOverlay");
-            Dimension size = draw.apply(new DeferredTextGraphics(graphics, batch.text, groundItems));
+            String name = original.getClass().getName();
+            boolean groundItems = name.equals("net.runelite.client.plugins.grounditems.GroundItemsOverlay");
+            Dimension size = draw.apply(new DeferredTextGraphics(graphics, batch.text, groundItems,
+                SceneOverlaySupport.iconLabels(name), SkillingOverlays.selected(name), SceneOverlaySupport.healthBarLabels(name)));
             complete = true;
             if (!batch.text.isEmpty()) pending.add(batch);
             return size;
@@ -176,26 +186,44 @@ public final class OverlayLabelRouting
     private final class Route extends Overlay
     {
         final Overlay original;
+        final OverlayLayer originalLayer;
         final boolean completeLabel;
 
         Route(Overlay original)
         {
             this.original = original;
-            completeLabel = original.getClass().getName().equals("com.lootfilters.LootFiltersTextOverlay");
+            originalLayer = original.getLayer();
+            String name = original.getClass().getName();
+            completeLabel = name.equals("com.lootfilters.LootFiltersTextOverlay")
+                || name.equals("com.groundmarkervariables.GroundMarkerVariablesLabelOverlay")
+                || name.equals("com.visibilityenhancer.VisibilityEnhancerLabelOverlay")
+                || SceneOverlaySupport.completeLabel(name);
             setPosition(OverlayPosition.DYNAMIC); setLayer(OverlayLayer.ABOVE_SCENE);
             setPriority(priority());
         }
 
         @Override public String getName() { return "TileLayersLabelGraphics_" + original.getName(); }
 
-        float priority() { return completeLabel ? Float.MAX_VALUE : original.getPriority(); }
+        float priority()
+        {
+            // Geometry moved out of UNDER_WIDGETS must precede the standard
+            // character mask even if its owner supplied a very high priority.
+            // Only our delegate is capped; the owner's saved priority is intact.
+            return completeLabel && enabled ? Float.MAX_VALUE : Math.min(original.getPriority(), Overlay.PRIORITY_HIGHEST);
+        }
 
-        boolean present() { return running && enabled && original.getLayer() == OverlayLayer.MANUAL && manager.anyMatch(o -> o == original); }
+        boolean present()
+        {
+            // A renderer may still hold a layer snapshot from before a toggle
+            // or restart. That retired delegate must not share the new route.
+            return routes.get(original) == this && eligible(original)
+                && original.getLayer() == OverlayLayer.MANUAL && manager.anyMatch(o -> o == original);
+        }
 
         @Override public Dimension render(Graphics2D graphics)
         {
             if (!present()) return null;
-            // The split Loot Filters overlay contains labels only. Render it
+            // Split label overlays contain labels only. Render each one
             // once, intact, after masking so icons, timers and controls stay
             // with their text. No Graphics2D interception is needed here.
             if (completeLabel) return original.render(graphics);

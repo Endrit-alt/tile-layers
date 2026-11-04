@@ -5,7 +5,14 @@ public final class OverlaySelection
 {
     public static boolean selected(String name)
     {
-        return name.startsWith("net.runelite.client.plugins.groundmarkers.")
+        return SceneOverlaySupport.selected(name)
+            || name.equals("com.groundmarkervariables.GroundMarkerVariablesOverlay")
+            || name.equals("com.groundmarkervariables.GroundMarkerVariablesTileOverlay")
+            || name.equals("com.groundmarkervariables.GroundMarkerVariablesLabelOverlay")
+            || name.equals("com.visibilityenhancer.VisibilityEnhancerOverlay")
+            || name.equals("com.visibilityenhancer.VisibilityEnhancerOutlineOverlay")
+            || name.equals("com.visibilityenhancer.VisibilityEnhancerLabelOverlay")
+            || name.startsWith("net.runelite.client.plugins.groundmarkers.")
             || name.startsWith("net.runelite.client.plugins.tileindicators.")
             || name.startsWith("com.linemarkers.") || name.startsWith("com.radiusmarkers.")
             || name.startsWith("com.bram91.brushmarkers.")

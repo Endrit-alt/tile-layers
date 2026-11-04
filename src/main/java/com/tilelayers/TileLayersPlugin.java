@@ -164,7 +164,12 @@ public class TileLayersPlugin extends Plugin
 	@Subscribe
 	public void onProfileChanged(ProfileChanged event)
 	{
-		clientThread.invoke(this::updateOverlayOrder);
+		clientThread.invoke(() -> {
+			if (!started) return;
+			updateOverlayOrder();
+			resetActors();
+			rebuild();
+		});
 	}
 
 	@Subscribe

@@ -103,7 +103,7 @@ public interface TileLayersConfig extends Config
 			// Preserve existing preferences under the original stored key.
 			keyName = "keepLootAboveCharacters",
 			name = "Keep labels and loot on top",
-			description = "Keep labels and loot timers on top. Tile highlights stay underneath.",
+			description = "Keep labels, icons and timers on top. Tile highlights stay underneath.",
 			position = 8
 	)
 	default boolean keepLootAboveCharacters() { return true; }
@@ -111,7 +111,7 @@ public interface TileLayersConfig extends Config
     @ConfigItem(
             keyName = "onlyTileAndMarkerPlugins",
             name = "Only Tile and Marker plugins",
-            description = "Only affect tile, marker and loot plugins, including Shortest Path.",
+            description = "Only affect supported marker, skilling, boss and loot overlays.",
             position = 9
     )
     default boolean onlyTileAndMarkerPlugins() { return true; }
@@ -130,7 +130,7 @@ public interface TileLayersConfig extends Config
 
     @ConfigItem(
             keyName = "excludedBosses",
-            name = "Excluded bosses",
+            name = "Excluded NPCs",
             description = "Comma-separated NPC names to exclude, overriding other NPC settings. Supports *.",
             position = 6
     )
