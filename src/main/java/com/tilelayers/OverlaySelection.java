@@ -6,6 +6,7 @@ public final class OverlaySelection
     public static boolean selected(String name)
     {
         return SceneOverlaySupport.selected(name)
+            || name.equals("com.cornertileindicators.CornerTileIndicatorsOverlay")
             || name.equals("com.groundmarkervariables.GroundMarkerVariablesOverlay")
             || name.equals("com.groundmarkervariables.GroundMarkerVariablesTileOverlay")
             || name.equals("com.groundmarkervariables.GroundMarkerVariablesLabelOverlay")

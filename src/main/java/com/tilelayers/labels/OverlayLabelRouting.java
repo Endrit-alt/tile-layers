@@ -58,6 +58,7 @@ public final class OverlayLabelRouting
     public OverlayLabelRouting(OverlayManager manager)
     {
         this(manager, overlay -> OverlaySelection.selected(overlay.getClass().getName())
+            && !overlay.getClass().getName().equals("com.cornertileindicators.CornerTileIndicatorsOverlay")
             && !overlay.getClass().getName().equals("com.lootfilters.LootFiltersTileOverlay")
             && !overlay.getClass().getName().equals("com.groundmarkervariables.GroundMarkerVariablesTileOverlay"));
     }
