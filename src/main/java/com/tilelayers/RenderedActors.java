@@ -49,6 +49,8 @@ final class RenderedActors implements RenderCallback
     private GameObject localObject;
     private Scene localScene;
     private boolean checkingVisibility;
+    private Runnable onFirstActorDraw;
+    private boolean actorDrawn;
 
     @Inject
     RenderedActors(Client client)
@@ -69,6 +71,13 @@ final class RenderedActors implements RenderCallback
         localObject = null;
         localScene = null;
         selectedActors = selected;
+        actorDrawn = false;
+    }
+
+    /** Runs once per frame, on the client thread, at the first actor the scene draws. */
+    void setOnFirstActorDraw(Runnable listener)
+    {
+        onFirstActorDraw = listener;
     }
 
     @Override
@@ -94,6 +103,13 @@ final class RenderedActors implements RenderCallback
         {
             GameObject gameObject = (GameObject) object;
             Renderable renderable = gameObject.getRenderable();
+            if (renderable instanceof Actor && !actorDrawn)
+            {
+                // The scene draw is under way, so the camera is final for this frame.
+                actorDrawn = true;
+                Runnable listener = onFirstActorDraw;
+                if (listener != null) listener.run();
+            }
             if (renderable == localPlayer && localPlayer != null)
             {
                 localObject = gameObject;
@@ -125,6 +141,17 @@ final class RenderedActors implements RenderCallback
                     if (callbacks.drawObject(entry.getValue(), entry.getKey())) occlusion.add(entry.getKey());
             }
             finally { checkingVisibility = false; }
+        }
+    }
+
+    /** The actors drawn this frame that every render filter still accepts. */
+    void collectVisible(RenderCallbackManager callbacks, Set<Actor> out)
+    {
+        out.clear();
+        if (localPlayer != null && isVisible(localPlayer, callbacks)) out.add(localPlayer);
+        for (Actor actor : actors.keySet())
+        {
+            if (isVisible(actor, callbacks)) out.add(actor);
         }
     }
 

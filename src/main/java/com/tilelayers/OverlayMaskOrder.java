@@ -27,12 +27,26 @@ final class OverlayMaskOrder
         return change == null || Float.compare(overlay.getPriority(), change.applied) != 0;
     };
 
+    // Set from event threads; the overlay list is rescanned once after each.
+    private volatile boolean stale = true;
+
+    /**
+     * Overlays may have been added, removed or re-prioritised. The next
+     * needsUpdate() rescans the overlay list; frames in between skip the scan.
+     */
+    void overlaysMayHaveChanged()
+    {
+        stale = true;
+    }
+
     // Detect overlays added or changed during gameplay without sorting or
-    // allocating a new collection on every frame. The manager owns the list.
+    // allocating a new collection. The manager owns the list.
     boolean needsUpdate(OverlayManager manager, boolean onlyTiles)
     {
         if (this.onlyTiles != onlyTiles) return true;
         if (!onlyTiles) return !changes.isEmpty();
+        if (!stale) return false;
+        stale = false;
         orderedOverlaysSeen = 0;
         return manager.anyMatch(needsOrder) || orderedOverlaysSeen != changes.size();
     }

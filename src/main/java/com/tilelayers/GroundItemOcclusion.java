@@ -15,7 +15,6 @@ final class GroundItemOcclusion
     private final float[] clippedDepth = new float[4];
     private RenderedActors rendered;
     private RenderCallbackManager callbacks;
-    private OverlayCoverage coverage;
     private int[] pixels;
     private float[] depth;
     private int[] rowLeft, rowRight;
@@ -25,7 +24,7 @@ final class GroundItemOcclusion
 
     GroundItemOcclusion(Client client) { this.client = client; }
 
-    void beginFrame(RenderedActors rendered, RenderCallbackManager callbacks, OverlayCoverage coverage)
+    void beginFrame(RenderedActors rendered, RenderCallbackManager callbacks)
     {
         if (depth != null)
         {
@@ -36,7 +35,7 @@ final class GroundItemOcclusion
             }
         }
         top = height; bottom = 0; left = width; right = 0;
-        this.rendered = rendered; this.callbacks = callbacks; this.coverage = coverage;
+        this.rendered = rendered; this.callbacks = callbacks;
         pixels = null;
         prepared = false;
     }
@@ -90,10 +89,10 @@ final class GroundItemOcclusion
                 boundsZ[i] = (i & 4) == 0 ? -radius : radius;
             }
             if (!projection.project(world, x, y, z, 0, boundsX, boundsY, boundsZ, 8)) return;
-            if (!projection.crossesNearPlane && !coverage.intersectsPixels(projection.minX, projection.minY, projection.maxX, projection.maxY)) return;
+            if (!projection.crossesNearPlane && !onScreen()) return;
         }
         if (!projection.project(world, x, y, z, 0, model.getVerticesX(), model.getVerticesY(), model.getVerticesZ(), model.getVerticesCount())) return;
-        if (!projection.crossesNearPlane && !coverage.intersectsPixels(projection.minX, projection.minY, projection.maxX, projection.maxY)) return;
+        if (!projection.crossesNearPlane && !onScreen()) return;
         int[] a = model.getFaceIndices1(), b = model.getFaceIndices2(), c = model.getFaceIndices3(), colors = model.getFaceColors3();
         byte[] alpha = model.getFaceTransparencies();
         for (int i = 0; i < model.getFaceCount(); i++)
@@ -106,6 +105,12 @@ final class GroundItemOcclusion
                         projection.x[c[i]], projection.y[c[i]], projection.depth[c[i]]);
             else clipFace(a[i], b[i], c[i]);
         }
+    }
+
+    private boolean onScreen()
+    {
+        return projection.maxX != Integer.MIN_VALUE && projection.maxX >= clip.x && projection.minX < clip.x + clip.width
+                && projection.maxY >= clip.y && projection.minY < clip.y + clip.height;
     }
 
     private void clipFace(int a, int b, int c)
@@ -139,8 +144,7 @@ final class GroundItemOcclusion
     private void triangle(int ax, int ay, float az, int bx, int by, float bz, int cx, int cy, float cz)
     {
         double area = (double) (bx - ax) * (cy - ay) - (double) (by - ay) * (cx - ax);
-        if (area >= 0 || !coverage.intersects(Math.min(ax, Math.min(bx, cx)), Math.min(ay, Math.min(by, cy)),
-                Math.max(ax, Math.max(bx, cx)), Math.max(ay, Math.max(by, cy)))) return;
+        if (area >= 0) return;
         double qa = 1.0 / az, qb = 1.0 / bz, qc = 1.0 / cz;
         double dx = ((qb - qa) * (cy - ay) - (qc - qa) * (by - ay)) / area;
         double dy = ((bx - ax) * (qc - qa) - (cx - ax) * (qb - qa)) / area;
@@ -173,9 +177,9 @@ final class GroundItemOcclusion
         }
     }
 
-    boolean intersects(int x1, int y1, int x2, int y2)
+    boolean hasDepth()
     {
-        return bottom > top && x1 < right && x2 >= left && y1 < bottom && y2 >= top;
+        return bottom > top;
     }
 
     boolean intersectsRow(int y, int x1, int x2)
@@ -191,7 +195,7 @@ final class GroundItemOcclusion
     void release()
     {
         depth = null; pixels = null; rowLeft = rowRight = null;
-        rendered = null; callbacks = null; coverage = null; clip = null;
+        rendered = null; callbacks = null; clip = null;
         width = height = top = bottom = left = right = 0;
         prepared = false;
     }

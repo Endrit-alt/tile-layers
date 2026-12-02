@@ -181,7 +181,7 @@ final class NearestActors
     private void sortSelected()
     {
         if (count < limit) heapify();
-        // Restore priority/distance order for drawing and admission. Encounter
+        // Restore priority/distance order for model building. Encounter
         // order breaks exact ties, matching the previous stable insertion sort.
         for (int end = count - 1; end > 0; end--)
         {

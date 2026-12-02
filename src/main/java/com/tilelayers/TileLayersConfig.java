@@ -116,6 +116,14 @@ public interface TileLayersConfig extends Config
     )
     default boolean onlyTileAndMarkerPlugins() { return true; }
 
+	@ConfigItem(
+			keyName = "modelTimeBudget",
+			name = "Model time budget (ms)",
+			description = "Control cpu budget (in ms) per frame given to Tile Layers.<br>Lower number gives better performance at the cost of models not drawn above",
+			position = 10
+	)
+	default double modelTimeBudget() { return 2; }
+
 	@Range(min = 0, max = NearestActors.MAX_LIMIT)
 	@ConfigItem(
 			keyName = "characterLimit",

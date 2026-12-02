@@ -28,6 +28,8 @@ public final class OverlayLabelRouting
     private final ArrayList<Batch> pending = new ArrayList<>();
     private boolean running, enabled;
     private int seen;
+    // Set from event threads; checked once per frame on the client thread.
+    private volatile boolean stale = true;
     private final Predicate<Overlay> changed = overlay -> {
         Route route = routes.get(overlay);
         if (route != null)
@@ -46,8 +48,9 @@ public final class OverlayLabelRouting
         {
             try
             {
-                for (Batch batch : pending)
-                    if (running && enabled && manager.anyMatch(o -> o == batch.original)) batch.text.render();
+                // Batches only come from routes that rendered this frame.
+                if (running && enabled)
+                    for (Batch batch : pending) batch.text.render();
             }
             finally { clearText(); }
             return null;
@@ -78,12 +81,25 @@ public final class OverlayLabelRouting
         refresh();
     }
 
+    /**
+     * Overlays may have been added, removed or reconfigured. The next frame
+     * rescans the overlay list once; frames in between skip the scan.
+     */
+    public void overlaysMayHaveChanged()
+    {
+        stale = true;
+    }
+
     public void frame()
     {
         if (!running) return;
         // A skipped late pass, logout or render failure must never replay old labels.
         clearText();
+        if (!stale) return;
+        stale = false;
         seen = 0;
+        // A removed original is no longer visited, so seen falls short and
+        // refresh() releases its route.
         if (manager.anyMatch(changed) || seen != routes.size()) refresh();
     }
 
@@ -217,8 +233,9 @@ public final class OverlayLabelRouting
         {
             // A renderer may still hold a layer snapshot from before a toggle
             // or restart. That retired delegate must not share the new route.
+            // Removal of the original is detected by frame()'s rescan, not here.
             return routes.get(original) == this && eligible(original)
-                && original.getLayer() == OverlayLayer.MANUAL && manager.anyMatch(o -> o == original);
+                && original.getLayer() == OverlayLayer.MANUAL;
         }
 
         @Override public Dimension render(Graphics2D graphics)

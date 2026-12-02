@@ -69,6 +69,20 @@ final class ActorProjection
         if (world == null) return false;
         Projection worldProjection = world.isTopLevel() ? null : world.getCanvasProjection();
         if (!world.isTopLevel() && worldProjection == null) return false;
+        projectWith(worldProjection, localX, localY, localZ, rotation, vx, vy, vz, count);
+        return true;
+    }
+
+    /** Top-level projection from the camera copied by beginFrame. Touches no client state. */
+    void projectTopLevel(int localX, int localY, int localZ, int rotation,
+                         float[] vx, float[] vy, float[] vz, int count)
+    {
+        projectWith(null, localX, localY, localZ, rotation, vx, vy, vz, count);
+    }
+
+    private void projectWith(Projection worldProjection, int localX, int localY, int localZ, int rotation,
+                         float[] vx, float[] vy, float[] vz, int count)
+    {
         if (x.length < count)
         {
             int capacity = Math.max(count, x.length * 2);
@@ -120,7 +134,6 @@ final class ActorProjection
                 crossesNearPlane = true;
             }
         }
-        return true;
     }
 
     int screenX(float value, float z) { return Math.round(centerX + value * scale / z + viewportX); }

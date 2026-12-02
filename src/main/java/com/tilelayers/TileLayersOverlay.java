@@ -29,7 +29,6 @@ import java.awt.Dimension;
 import java.awt.Graphics2D;
 import javax.inject.Inject;
 
-import net.runelite.api.Actor;
 import net.runelite.api.Client;
 import net.runelite.api.Player;
 import net.runelite.client.callback.RenderCallbackManager;
@@ -52,11 +51,11 @@ public class TileLayersOverlay extends Overlay {
     private RenderCallbackManager renderCallbackManager;
 
     @Inject
-    private TileLayersOverlay(Client client, TileLayersConfig config)
+    private TileLayersOverlay(Client client, TileLayersConfig config, ActorOverlayMask actorMask)
     {
         this.client = client;
         this.config = config;
-        this.actorMask = new ActorOverlayMask(client);
+        this.actorMask = actorMask;
         setPosition(OverlayPosition.DYNAMIC);
         setLayer(OverlayLayer.ABOVE_SCENE);
         // Mask after selected scene overlays; OverlayMaskOrder schedules
@@ -74,35 +73,10 @@ public class TileLayersOverlay extends Overlay {
             if (player == null || player.getLocalLocation() == null || !client.isGpu()) return null;
             int opacity = Math.max(0, Math.min(100, config.overlayOpacity()));
             if (opacity == 100) return null;
-            boolean belowPlayer = config.overlaysBelowPlayer();
-            boolean belowOtherPlayers = config.overlaysBelowOtherPlayers();
-            boolean belowAllNpcs = config.overlaysBelowAllNPCs();
-            boolean belowNamedNpcs = !belowAllNpcs && config.overlaysBelowNPCs()
-                    && !plugin.getOnTopNpcs().isEmpty();
-            boolean belowNpcs = belowAllNpcs || belowNamedNpcs;
-            if (!belowPlayer && !belowOtherPlayers && !belowNpcs) return null;
-
-            actorMask.beginFrame(graphics, renderedActors, renderCallbackManager);
-            if (!actorMask.hasOverlay()) return null;
-            // One union mask for every enabled actor category: overlapping
+            // Actors were captured at the start of the frame (see the plugin's
+            // onBeforeRender) and rasterized while the scene drew. Overlapping
             // players and NPCs attenuate an overlay pixel only once.
-            actorMask.beginPass(graphics, opacity);
-            try
-            {
-                if (belowPlayer) maskActor(player);
-                int limit = Math.min(nearest.size(), Math.max(0, config.characterLimit()));
-                for (int i = 0; i < limit; i++)
-                {
-                    Actor actor = nearest.get(i);
-                    boolean enabled = actor instanceof Player ? belowOtherPlayers
-                            : belowAllNpcs || (belowNamedNpcs && plugin.getOnTopNpcs().contains(actor));
-                    if (enabled) maskActor(actor);
-                }
-            }
-            finally
-            {
-                actorMask.endPass(graphics);
-            }
+            actorMask.apply(graphics, opacity, renderedActors, renderCallbackManager);
         }
         finally
         {
@@ -115,13 +89,4 @@ public class TileLayersOverlay extends Overlay {
     {
         actorMask.release();
     }
-
-    private void maskActor(Actor actor)
-    {
-        if (!renderedActors.isVisible(actor, renderCallbackManager)) return;
-        final int localZ = ActorHeight.get(client, actor);
-        if (localZ != ActorHeight.UNAVAILABLE)
-            actorMask.addActor(actor, localZ, actor == client.getLocalPlayer() ? null : plugin.getActorMaskAdmission());
-    }
-
 }

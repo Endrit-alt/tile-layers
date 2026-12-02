@@ -28,6 +28,7 @@ package com.tilelayers;
 import com.google.inject.Provides;
 import com.tilelayers.labels.OverlayLabelRouting;
 import javax.inject.Inject;
+import javax.inject.Named;
 
 import lombok.AccessLevel;
 import lombok.Getter;
@@ -82,6 +83,9 @@ public class TileLayersPlugin extends Plugin
 	private RenderedActors renderedActors;
 
 	@Inject
+	private ActorOverlayMask actorMask;
+
+	@Inject
 	private OverlayLabelRouting labels;
 
 	@Getter(AccessLevel.PACKAGE)
@@ -91,8 +95,6 @@ public class TileLayersPlugin extends Plugin
 	@Getter(AccessLevel.PACKAGE)
 	private final NearestActors nearestActors = new NearestActors();
 
-	@Getter(AccessLevel.PACKAGE)
-	private final ActorMaskAdmission actorMaskAdmission = new ActorMaskAdmission();
 	private final OverlayMaskOrder overlayMaskOrder = new OverlayMaskOrder();
 	private volatile boolean started;
 
@@ -101,10 +103,13 @@ public class TileLayersPlugin extends Plugin
 	private static final String UNTAG_ALL = "Un-tag-All";
 
 	@Provides
-	TileLayersConfig provideConfig(ConfigManager configManager)
+	TileLayersConfig provideConfig(ConfigManager configManager, @Named("developerMode") boolean developerMode)
 	{
 		migrateCharacterLimit(configManager);
-		return configManager.getConfig(TileLayersConfig.class);
+		// The config panel lists the provided interface's items: developer-only
+		// settings appear only in developer mode.
+		return developerMode ? configManager.getConfig(TileLayersDeveloperConfig.class)
+				: configManager.getConfig(TileLayersConfig.class);
 	}
 
 	@Override
@@ -112,6 +117,7 @@ public class TileLayersPlugin extends Plugin
 	{
 		started = true;
 		resetActors();
+		renderedActors.setOnFirstActorDraw(actorMask::cameraReady);
 		renderCallbackManager.register(renderedActors);
 		overlayManager.add(overlay);
 		labels.start(config.keepLootAboveCharacters());
@@ -134,6 +140,7 @@ public class TileLayersPlugin extends Plugin
 			overlayManager.remove(overlay);
 		}
 		renderCallbackManager.unregister(renderedActors);
+		renderedActors.setOnFirstActorDraw(null);
 		resetActors();
 		onTopNpcs.clear();
 		// Dispose graphics resources on the thread that paints the masks.
@@ -155,15 +162,38 @@ public class TileLayersPlugin extends Plugin
 		}
 	}
 
+	/**
+	 * Overlays may have been added, removed or reconfigured: label routing and
+	 * mask ordering each rescan the overlay list once on the next frame.
+	 */
+	private void overlaysMayHaveChanged()
+	{
+		labels.overlaysMayHaveChanged();
+		overlayMaskOrder.overlaysMayHaveChanged();
+	}
+
 	@Subscribe
 	public void onPluginChanged(PluginChanged event)
 	{
+		overlaysMayHaveChanged();
 		clientThread.invoke(this::updateOverlayOrder);
+	}
+
+	@Subscribe
+	public void onGameTick(GameTick event)
+	{
+		// Overlays added or removed without a plugin, config or state change
+		// are picked up within a tick instead of scanning every frame.
+		overlaysMayHaveChanged();
+		// The setting exists only on the developer-mode config.
+		actorMask.endStatsTick(config instanceof TileLayersDeveloperConfig
+				&& ((TileLayersDeveloperConfig) config).debugStatistics() && log.isDebugEnabled());
 	}
 
 	@Subscribe
 	public void onProfileChanged(ProfileChanged event)
 	{
+		overlaysMayHaveChanged();
 		clientThread.invoke(() -> {
 			if (!started) return;
 			updateOverlayOrder();
@@ -177,7 +207,8 @@ public class TileLayersPlugin extends Plugin
 	{
 		if (!started) return;
 		labels.frame();
-		// Also catch scene overlays added during gameplay after plugin startup.
+		// Also catch scene overlays added during gameplay after plugin startup:
+		// rescanned after plugin, config, profile or game-state changes and once per tick.
 		synchronized (overlayManager)
 		{
 			if (overlayMaskOrder.needsUpdate(overlayManager, config.onlyTileAndMarkerPlugins())) updateOverlayOrder();
@@ -195,14 +226,38 @@ public class TileLayersPlugin extends Plugin
 					otherPlayers, allNpcs, config.characterLimit());
 		}
 		else nearestActors.clear();
-		actorMaskAdmission.beginFrame(nearestActors);
-		renderedActors.beginFrame(enabled && config.overlaysBelowPlayer() ? local : null, nearestActors.selected());
+
+		// Copy models now; the mask rasterizes them off the client thread once
+		// the scene draw has fixed the camera. Ground items drawn last frame
+		// ask for depth, so actors behind them leave those overlays visible.
+		// Models are built in priority order: yourself, then the selection's
+		// order (named, your opponents, bosses, other combat, then nearest).
+		// The time budget paces new builds: once it is spent, the rest are not
+		// masked this frame.
+		boolean belowPlayer = enabled && config.overlaysBelowPlayer() && local != null;
+		actorMask.beginFrame(renderedActors.hasGroundItems(), config.modelTimeBudget());
+		if (belowPlayer) captureActor(local);
+		int limit = Math.min(nearestActors.size(), Math.max(0, config.characterLimit()));
+		for (int i = 0; i < limit && actorMask.hasModelTime(); i++)
+		{
+			Actor actor = nearestActors.get(i);
+			boolean selected = actor instanceof Player ? otherPlayers
+					: allNpcs || (namedNpcs && onTopNpcs.contains(actor));
+			if (selected) captureActor(actor);
+		}
+
+		renderedActors.beginFrame(belowPlayer ? local : null, nearestActors.selected());
+	}
+
+	private void captureActor(Actor actor)
+	{
+		int localZ = ActorHeight.get(client, actor);
+		if (localZ != ActorHeight.UNAVAILABLE) actorMask.capture(actor, localZ);
 	}
 
 	private void resetActors()
 	{
 		nearestActors.clear();
-		actorMaskAdmission.clear();
 		renderedActors.beginFrame(null, Collections.emptySet());
 	}
 
@@ -221,6 +276,7 @@ public class TileLayersPlugin extends Plugin
 	@Subscribe
 	public void onGameStateChanged(GameStateChanged event)
 	{
+		overlaysMayHaveChanged();
 		if (event.getGameState() != GameState.LOGGED_IN) resetActors();
 		if (event.getGameState() == GameState.LOGIN_SCREEN ||
 				event.getGameState() == GameState.HOPPING)
@@ -249,6 +305,8 @@ public class TileLayersPlugin extends Plugin
 	@Subscribe
 	public void onConfigChanged(ConfigChanged configChanged)
 	{
+		// Other plugins add and remove overlays from their own settings.
+		overlaysMayHaveChanged();
 		if (!configChanged.getGroup().equals("improvedtileindicators"))
 		{
 			return;
