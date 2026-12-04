@@ -25,6 +25,7 @@ public final class OverlaySelection
             || name.equals("com.lootfilters.LootFiltersTileOverlay")
             || name.equals("com.lootfilters.LootFiltersTextOverlay")
             || name.equals("shortestpath.overlay.PathTileOverlay")
+            || name.equals("com.hdmapreforged.RouteFeature$GameOverlay")
             || name.startsWith("net.runelite.client.plugins.npchighlight.")
             || name.equals("net.runelite.client.game.npcoverlay.NpcOverlay")
             || name.equals("io.leikvolle.tileindicators.ImprovedTileIndicatorsOverlay");
